@@ -45,7 +45,7 @@ pub async fn run_ws(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
                             kind: "stock_trade",
                             symbol: sym.to_string(),
                             ts: t["t"].as_i64().unwrap_or_else(now_ms),
-                            data: json!({ "price": price, "volume": t["v"].as_f64() }),
+                            data: json!({ "price": price, "volume": t["v"].as_f64(), "market": "US" }),
                         });
                     }
                 }
@@ -85,6 +85,7 @@ pub async fn run_quotes(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
                                     "low": q["l"],
                                     "prev_close": q["pc"],
                                     "change_pct": q["dp"],
+                                    "market": "US",
                                     "delayed": false,
                                 }),
                             });
@@ -141,6 +142,7 @@ pub async fn run_stooq(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
                             "low": cols[5].parse::<f64>().ok(),
                             "volume": cols[7].parse::<f64>().ok(),
                             "change_pct": change_pct,
+                            "market": "US",
                             "delayed": true,
                         }),
                     });

@@ -54,6 +54,7 @@ Every WS message is a normalized envelope:
 | MARKET_SOURCE | Binance WebSocket | no | real-time |
 | FINANCIAL_SOURCE | Finnhub (stocks) | free key | real-time |
 | FINANCIAL_SOURCE | stooq (stocks fallback) | no | delayed |
+| FINANCIAL_SOURCE | Yahoo Finance (IDX/IHSG: ^JKSE, .JK tickers) | no | delayed |
 | FINANCIAL_SOURCE | TwelveData (forex) | free key (optional) | ~15 s |
 | FINANCIAL_SOURCE | open.er-api.com (forex fallback) | no | ~hourly |
 | NEWS_SOURCE | RSS (MarketWatch, CNBC, CoinDesk) | no | ≤ 60 s |

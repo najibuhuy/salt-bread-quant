@@ -6,7 +6,7 @@ use tokio::sync::broadcast;
 
 use crate::model::Envelope;
 
-const NEWS_BUFFER: usize = 100;
+const NEWS_BUFFER: usize = 200;
 
 /// Central fan-out: sources publish, client connections subscribe.
 /// A snapshot cache keeps the latest envelope per (kind, symbol) so a client

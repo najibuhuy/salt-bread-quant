@@ -32,6 +32,7 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
     let mut stocks: Vec<(String, f64)> = cfg
         .stock_symbols
         .iter()
+        .chain(cfg.idx_symbols.iter())
         .map(|s| (s.clone(), seed_price(s)))
         .collect();
     let mut fx: Vec<((String, String), f64)> = cfg
@@ -77,7 +78,9 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
                     symbol: sym.clone(),
                     ts: now_ms(),
                     data: json!({ "price": *price, "open": *price * 0.995,
-                                  "change_pct": (rng.next_f64() - 0.5) * 3.0, "delayed": false }),
+                                  "change_pct": (rng.next_f64() - 0.5) * 3.0,
+                                  "market": crate::sources::yahoo::market_of(sym),
+                                  "delayed": false }),
                 });
             }
         }
@@ -123,6 +126,11 @@ fn seed_price(sym: &str) -> f64 {
         "msft" => 450.0,
         "nvda" => 140.0,
         "tsla" => 250.0,
+        "^jkse" => 7900.0,
+        "bbca.jk" => 10150.0,
+        "bbri.jk" => 4620.0,
+        "tlkm.jk" => 2870.0,
+        "asii.jk" => 5150.0,
         _ => 100.0,
     }
 }

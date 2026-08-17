@@ -3,6 +3,7 @@ pub mod finnhub;
 pub mod forex;
 pub mod mock;
 pub mod rss;
+pub mod yahoo;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -63,6 +64,12 @@ pub fn spawn_all(cfg: Arc<Config>, hub: Arc<Hub>) {
             let (c, h) = (cfg.clone(), hub.clone());
             supervise("stooq", move || finnhub::run_stooq(c.clone(), h.clone()));
         }
+    }
+
+    // FINANCIAL_SOURCE — IDX / IHSG via Yahoo (keyless, delayed)
+    if !cfg.idx_symbols.is_empty() {
+        let (c, h) = (cfg.clone(), hub.clone());
+        supervise("yahoo-idx", move || yahoo::run(c.clone(), h.clone()));
     }
 
     // FINANCIAL_SOURCE — forex

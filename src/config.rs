@@ -19,8 +19,11 @@ fn num(key: &str, default: u64) -> u64 {
 
 pub const DEFAULT_NEWS_FEEDS: &[&str] = &[
     "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+    "https://feeds.content.dowjones.io/public/rss/mw_marketpulse",
     "https://www.cnbc.com/id/10001147/device/rss/rss.html",
+    "https://www.cnbc.com/id/100727362/device/rss/rss.html",
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
+    "https://www.antaranews.com/rss/ekonomi.xml",
 ];
 
 #[derive(Debug, Clone)]
@@ -30,6 +33,9 @@ pub struct Config {
     pub finnhub_key: Option<String>,
     pub twelvedata_key: Option<String>,
     pub stock_symbols: Vec<String>,
+    /// IDX / other Yahoo-served symbols (IHSG index + .JK tickers)
+    pub idx_symbols: Vec<String>,
+    pub idx_poll_secs: u64,
     pub forex_pairs: Vec<(String, String)>,
     pub forex_poll_secs: u64,
     // MARKET_SOURCE
@@ -71,6 +77,11 @@ impl Config {
                 .into_iter()
                 .map(|s| s.to_uppercase())
                 .collect(),
+            idx_symbols: list("IDX_SYMBOLS", "^JKSE,BBCA.JK,BBRI.JK,TLKM.JK,ASII.JK")
+                .into_iter()
+                .map(|s| s.to_uppercase())
+                .collect(),
+            idx_poll_secs: num("IDX_POLL_SECS", 30).max(15),
             forex_pairs,
             forex_poll_secs: num("FOREX_POLL_SECS", 60).max(15),
             crypto_symbols: list("CRYPTO_SYMBOLS", "btcusdt,ethusdt,solusdt")

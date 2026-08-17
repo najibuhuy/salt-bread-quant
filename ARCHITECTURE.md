@@ -42,7 +42,7 @@ Sources are grouped by role and configured by environment variables — swapping
 | Group | Role | Milestone-1 providers | Real-time mechanism |
 |---|---|---|---|
 | `MARKET_SOURCE` | Exchange-direct market data (crypto now; order books in M2) | Binance WebSocket (keyless) | true streaming, ms-latency |
-| `FINANCIAL_SOURCE` | Stocks & forex | Finnhub (free key, stocks WS + REST), Frankfurter (keyless forex), TwelveData (optional key, faster forex) | WS for stocks; polling for forex |
+| `FINANCIAL_SOURCE` | Stocks & forex | Finnhub (free key, US stocks WS + REST), Yahoo Finance (keyless — IDX/IHSG: `^JKSE`, `.JK` tickers), Frankfurter/er-api (keyless forex), TwelveData (optional key, faster forex) | WS for US stocks; polling for IDX & forex |
 | `NEWS_SOURCE` | World / economy / market news | RSS: CNBC, MarketWatch, CoinDesk, Investing.com (all keyless) | polling (60s), pushed to clients on change |
 
 Planned groups (later milestones): `MACRO_SOURCE` (economic calendar, rates, CPI releases), `SENTIMENT_SOURCE` (news NLP scores, fear/greed), `REFERENCE_SOURCE` (symbol metadata, trading hours).
