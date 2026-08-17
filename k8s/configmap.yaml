@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quant-config
+  namespace: quant
+data:
+  STOCK_SYMBOLS: "AAPL,MSFT,NVDA,TSLA"
+  FOREX_PAIRS: "USD/IDR,EUR/USD,USD/JPY"
+  FOREX_POLL_SECS: "60"
+  CRYPTO_SYMBOLS: "btcusdt,ethusdt,solusdt"
+  NEWS_FEEDS: "default"
+  NEWS_POLL_SECS: "60"
+  PORT: "8080"

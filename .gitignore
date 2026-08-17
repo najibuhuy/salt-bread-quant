@@ -1,0 +1,4 @@
+/target
+.env
+nohup.out
+k8s/secret.yaml

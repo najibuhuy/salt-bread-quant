@@ -1,0 +1,28 @@
+# Run the full stack: backend (this repo) + frontend (../sourdough-milk-quant).
+# Both repos must be cloned side by side:
+#   parent/
+#     salt-bread-quant/        <- run `docker compose up --build` here
+#     sourdough-milk-quant/
+services:
+  backend:
+    build: .
+    container_name: quant-backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  frontend:
+    build: ../sourdough-milk-quant
+    container_name: quant-frontend
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

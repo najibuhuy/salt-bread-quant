@@ -1,0 +1,79 @@
+# salt-bread-quant — real-time market data backend
+
+Rust backend for the quant dashboard: ingests grouped real-time sources
+(**MARKET_SOURCE**, **FINANCIAL_SOURCE**, **NEWS_SOURCE**) and fans them out to
+clients over one WebSocket. Frontend lives in
+[sourdough-milk-quant](https://github.com/najibuhuy/sourdough-milk-quant).
+
+Full system design: [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+## Quickstart
+
+```bash
+cp .env.example .env        # add FINNHUB_API_KEY for real-time stocks (free key)
+cargo run
+```
+
+No internet or keys handy? Simulated data through the identical pipeline:
+
+```bash
+MOCK_SOURCES=1 cargo run
+```
+
+## Full stack with Docker
+
+Clone both repos side by side, then from this repo:
+
+```bash
+docker compose up --build
+# frontend: http://localhost:3000   backend: http://localhost:8080
+```
+
+## Endpoints
+
+| Endpoint | What |
+|---|---|
+| `GET /ws` | WebSocket: full snapshot on connect, then every live event |
+| `GET /api/health` | Status + active source-group configuration |
+| `GET /api/snapshot` | Latest state of all instruments + buffered news |
+| `GET /api/news` | Buffered news items |
+| `GET /api/forex?base=USD&quote=IDR` | Rate for ANY currency pair (5-min cache) |
+| `GET /api/currencies` | Supported currency codes |
+
+Every WS message is a normalized envelope:
+
+```json
+{ "group": "MARKET_SOURCE", "source": "binance", "kind": "ticker",
+  "symbol": "BTCUSDT", "ts": 1755400000000, "data": { "price": 100000.0, "change_pct": 1.2 } }
+```
+
+## Sources
+
+| Group | Provider | Needs key | Latency |
+|---|---|---|---|
+| MARKET_SOURCE | Binance WebSocket | no | real-time |
+| FINANCIAL_SOURCE | Finnhub (stocks) | free key | real-time |
+| FINANCIAL_SOURCE | stooq (stocks fallback) | no | delayed |
+| FINANCIAL_SOURCE | TwelveData (forex) | free key (optional) | ~15 s |
+| FINANCIAL_SOURCE | open.er-api.com (forex fallback) | no | ~hourly |
+| NEWS_SOURCE | RSS (MarketWatch, CNBC, CoinDesk) | no | ≤ 60 s |
+
+Adding a provider = one adapter file in `src/sources/` + config. The envelope
+contract never changes.
+
+## Kubernetes
+
+Manifests in [`k8s/`](./k8s): namespace, config, secret template, deployments,
+services, ingress.
+
+```bash
+kubectl apply -f k8s/namespace.yaml -f k8s/configmap.yaml
+cp k8s/secret.example.yaml k8s/secret.yaml   # fill in keys (gitignored)
+kubectl apply -f k8s/secret.yaml -f k8s/backend.yaml -f k8s/frontend.yaml -f k8s/ingress.yaml
+```
+
+## Roadmap
+
+M1 foundation + live Home ✅ → M2 order book & indicators → M3 Learning journal
+(Postgres) → M4 model lab → M5 hardening (auth, Redis fan-out, observability).
+Details in [ARCHITECTURE.md](./ARCHITECTURE.md#8-milestone-roadmap).
