@@ -39,6 +39,9 @@ docker compose up --build
 | `GET /api/news` | Buffered news items |
 | `GET /api/forex?base=USD&quote=IDR` | Rate for ANY currency pair (5-min cache) |
 | `GET /api/currencies` | Supported currency codes |
+| `GET /api/history?symbol=BTCUSDT&group=crypto` | OHLC candles (Yahoo-backed, any instrument class) for the Statistics page |
+| `GET /api/predictions` | Journaled predictions + outcomes (Learning page) |
+| `POST /api/predictions` | Save a prediction to score later (requires `DATABASE_URL`) |
 
 Every WS message is a normalized envelope:
 
@@ -55,6 +58,7 @@ Every WS message is a normalized envelope:
 | FINANCIAL_SOURCE | Finnhub (stocks) | free key | real-time |
 | FINANCIAL_SOURCE | stooq (stocks fallback) | no | delayed |
 | FINANCIAL_SOURCE | Yahoo Finance (IDX/IHSG: ^JKSE, .JK tickers) | no | delayed |
+| FINANCIAL_SOURCE | Yahoo Finance (commodities: gold XAUUSD→GC=F, silver, oil) | no | delayed |
 | FINANCIAL_SOURCE | TwelveData (forex) | free key (optional) | ~15 s |
 | FINANCIAL_SOURCE | open.er-api.com (forex fallback) | no | ~hourly |
 | NEWS_SOURCE | RSS (MarketWatch, CNBC, CoinDesk) | no | ≤ 60 s |

@@ -20,6 +20,9 @@ dotenvy = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower-http = { version = "0.6", features = ["cors"] }
+# Optional persistence (M3): predictions journal + Learning outcomes.
+# Uses rustls (no new C toolchain); runtime queries only (no compile-time DB needed).
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
 
 [profile.release]
 lto = true

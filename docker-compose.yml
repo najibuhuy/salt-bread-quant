@@ -4,6 +4,24 @@
 #     salt-bread-quant/        <- run `docker compose up --build` here
 #     sourdough-milk-quant/
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quant-postgres
+    environment:
+      POSTGRES_USER: quant
+      POSTGRES_PASSWORD: quant
+      POSTGRES_DB: quant
+    ports:
+      - "5432:5432"
+    volumes:
+      - quant-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quant"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   backend:
     build: .
     container_name: quant-backend
@@ -12,6 +30,11 @@ services:
         required: false
     environment:
       PORT: "8080"
+      # Enables the Learning prediction journal (M3). Points at the postgres service.
+      DATABASE_URL: "postgres://quant:quant@postgres:5432/quant"
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "8080:8080"
     restart: unless-stopped
@@ -26,3 +49,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  quant-pgdata:

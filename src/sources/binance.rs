@@ -17,7 +17,7 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
         .map(|s| format!("{s}@miniTicker"))
         .collect::<Vec<_>>()
         .join("/");
-    let url = format!("wss://stream.binance.com:9443/stream?streams={streams}");
+    let url = format!("{}/stream?streams={streams}", cfg.binance_ws_base);
 
     let (ws, _) = connect_async(&url).await.context("binance connect")?;
     let (mut write, mut read) = ws.split();

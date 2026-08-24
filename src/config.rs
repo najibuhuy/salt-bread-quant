@@ -35,16 +35,26 @@ pub struct Config {
     pub stock_symbols: Vec<String>,
     /// IDX / other Yahoo-served symbols (IHSG index + .JK tickers)
     pub idx_symbols: Vec<String>,
+    /// Commodities / metals served keyless by Yahoo (gold, silver, oil…).
+    /// Logical tickers (XAUUSD) are mapped to Yahoo symbols (GC=F) in the adapter.
+    pub commodity_symbols: Vec<String>,
+    /// Shared Yahoo poll cadence (covers both idx_symbols and commodity_symbols).
     pub idx_poll_secs: u64,
     pub forex_pairs: Vec<(String, String)>,
     pub forex_poll_secs: u64,
     // MARKET_SOURCE
     pub crypto_symbols: Vec<String>,
+    /// Binance market-data WebSocket base URL. Defaults to the global endpoint;
+    /// override with `wss://data-stream.binance.vision` where Binance is blocked.
+    pub binance_ws_base: String,
     // NEWS_SOURCE
     pub news_feeds: Vec<String>,
     pub news_poll_secs: u64,
     /// MOCK_SOURCES=1 — simulated data for offline dev
     pub mock: bool,
+    /// Optional Postgres connection string (M3 prediction journal). When unset,
+    /// the app runs fully; persistence just no-ops.
+    pub database_url: Option<String>,
 }
 
 impl Config {
@@ -81,16 +91,28 @@ impl Config {
                 .into_iter()
                 .map(|s| s.to_uppercase())
                 .collect(),
-            idx_poll_secs: num("IDX_POLL_SECS", 30).max(15),
+            commodity_symbols: list(
+                "COMMODITY_SYMBOLS",
+                "XAUUSD,XAGUSD,XPTUSD,WTIUSD,BRENTUSD,NATGAS,COPPER",
+            )
+            .into_iter()
+            .map(|s| s.to_uppercase())
+            .collect(),
+            idx_poll_secs: num("IDX_POLL_SECS", 10).max(5),
             forex_pairs,
             forex_poll_secs: num("FOREX_POLL_SECS", 60).max(15),
             crypto_symbols: list("CRYPTO_SYMBOLS", "btcusdt,ethusdt,solusdt")
                 .into_iter()
                 .map(|s| s.to_lowercase())
                 .collect(),
+            binance_ws_base: opt("BINANCE_WS_URL")
+                .unwrap_or_else(|| "wss://stream.binance.com:9443".into())
+                .trim_end_matches('/')
+                .to_string(),
             news_feeds,
             news_poll_secs: num("NEWS_POLL_SECS", 60).max(30),
             mock: env::var("MOCK_SOURCES").map(|v| v == "1" || v == "true").unwrap_or(false),
+            database_url: opt("DATABASE_URL"),
         }
     }
 }

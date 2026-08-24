@@ -29,11 +29,18 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
         .iter()
         .map(|s| (s.to_uppercase(), seed_price(s)))
         .collect();
-    let mut stocks: Vec<(String, f64)> = cfg
+    // (symbol, price, market, display name)
+    let mut stocks: Vec<(String, f64, &'static str, Option<&'static str>)> = cfg
         .stock_symbols
         .iter()
         .chain(cfg.idx_symbols.iter())
-        .map(|s| (s.clone(), seed_price(s)))
+        .map(|s| {
+            (s.clone(), seed_price(s), crate::sources::yahoo::market_of(s), None::<&'static str>)
+        })
+        .chain(cfg.commodity_symbols.iter().map(|s| {
+            let name = crate::sources::yahoo::commodity_meta(s).map(|(_, n)| n);
+            (s.clone(), seed_price(s), "COMMODITY", name)
+        }))
         .collect();
     let mut fx: Vec<((String, String), f64)> = cfg
         .forex_pairs
@@ -69,7 +76,7 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
         }
 
         if tick % 5 == 0 {
-            for (sym, price) in stocks.iter_mut() {
+            for (sym, price, market, name) in stocks.iter_mut() {
                 *price *= 1.0 + (rng.next_f64() - 0.5) * 0.001;
                 hub.publish(Envelope {
                     group: "FINANCIAL_SOURCE",
@@ -79,7 +86,8 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
                     ts: now_ms(),
                     data: json!({ "price": *price, "open": *price * 0.995,
                                   "change_pct": (rng.next_f64() - 0.5) * 3.0,
-                                  "market": crate::sources::yahoo::market_of(sym),
+                                  "market": *market,
+                                  "name": *name,
                                   "delayed": false }),
                 });
             }
@@ -131,6 +139,10 @@ fn seed_price(sym: &str) -> f64 {
         "bbri.jk" => 4620.0,
         "tlkm.jk" => 2870.0,
         "asii.jk" => 5150.0,
+        "xauusd" | "gold" => 4450.0,
+        "xagusd" | "silver" => 55.0,
+        "wtiusd" | "oil" => 75.0,
+        "brentusd" | "brent" => 79.0,
         _ => 100.0,
     }
 }

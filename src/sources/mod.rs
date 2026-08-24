@@ -66,10 +66,10 @@ pub fn spawn_all(cfg: Arc<Config>, hub: Arc<Hub>) {
         }
     }
 
-    // FINANCIAL_SOURCE — IDX / IHSG via Yahoo (keyless, delayed)
-    if !cfg.idx_symbols.is_empty() {
+    // FINANCIAL_SOURCE — IDX / IHSG + commodities via Yahoo (keyless, delayed)
+    if !cfg.idx_symbols.is_empty() || !cfg.commodity_symbols.is_empty() {
         let (c, h) = (cfg.clone(), hub.clone());
-        supervise("yahoo-idx", move || yahoo::run(c.clone(), h.clone()));
+        supervise("yahoo", move || yahoo::run(c.clone(), h.clone()));
     }
 
     // FINANCIAL_SOURCE — forex

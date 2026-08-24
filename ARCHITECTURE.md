@@ -42,7 +42,7 @@ Sources are grouped by role and configured by environment variables — swapping
 | Group | Role | Milestone-1 providers | Real-time mechanism |
 |---|---|---|---|
 | `MARKET_SOURCE` | Exchange-direct market data (crypto now; order books in M2) | Binance WebSocket (keyless) | true streaming, ms-latency |
-| `FINANCIAL_SOURCE` | Stocks & forex | Finnhub (free key, US stocks WS + REST), Yahoo Finance (keyless — IDX/IHSG: `^JKSE`, `.JK` tickers), Frankfurter/er-api (keyless forex), TwelveData (optional key, faster forex) | WS for US stocks; polling for IDX & forex |
+| `FINANCIAL_SOURCE` | Stocks, commodities & forex | Finnhub (free key, US stocks WS + REST), Yahoo Finance (keyless — IDX/IHSG: `^JKSE`, `.JK` tickers, plus commodities/metals: gold `XAUUSD`→`GC=F`, silver, oil), er-api (keyless forex), TwelveData (optional key, faster forex) | WS for US stocks; polling for IDX, commodities & forex |
 | `NEWS_SOURCE` | World / economy / market news | RSS: CNBC, MarketWatch, CoinDesk, Investing.com (all keyless) | polling (60s), pushed to clients on change |
 
 Planned groups (later milestones): `MACRO_SOURCE` (economic calendar, rates, CPI releases), `SENTIMENT_SOURCE` (news NLP scores, fear/greed), `REFERENCE_SOURCE` (symbol metadata, trading hours).
@@ -132,6 +132,8 @@ The client never polls: one WS connection, server pushes. REST exists for initia
 FINNHUB_API_KEY=            # free at finnhub.io — enables real-time US stock trades
 TWELVEDATA_API_KEY=         # optional, free at twelvedata.com — faster forex
 STOCK_SYMBOLS=AAPL,MSFT,NVDA,TSLA
+IDX_SYMBOLS=^JKSE,BBCA.JK,BBRI.JK,TLKM.JK,ASII.JK
+COMMODITY_SYMBOLS=XAUUSD    # gold; also XAGUSD, WTIUSD, BRENTUSD (keyless via Yahoo)
 FOREX_PAIRS=USD/IDR,EUR/USD,USD/JPY
 FOREX_POLL_SECS=15
 

@@ -13,7 +13,9 @@ use crate::model::{now_ms, Envelope};
 /// FINANCIAL_SOURCE / finnhub — real-time trade stream (needs free API key).
 pub async fn run_ws(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
     let key = cfg.finnhub_key.as_deref().context("no finnhub key")?;
-    let url = format!("wss://ws.finnhub.io?token={key}");
+    // NB: the leading "/" before "?" is required — without it the request
+    // target is malformed and finnhub's nginx returns 400 Bad Request.
+    let url = format!("wss://ws.finnhub.io/?token={key}");
     let (ws, _) = connect_async(&url).await.context("finnhub connect")?;
     let (mut write, mut read) = ws.split();
 
