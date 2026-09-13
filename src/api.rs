@@ -274,6 +274,95 @@ pub async fn calendar(
     Ok(Json(out))
 }
 
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    pub q: String,
+    /// optional card group ("idx" | "us" | "commodity") — the backend filters
+    /// results to symbols that belong to that group.
+    pub group: Option<String>,
+}
+
+/// Whether a Yahoo search hit belongs to the requested card group. The backend
+/// owns this domain rule so the frontend renders results verbatim.
+fn group_matches(group: &str, symbol: &str, quote_type: &str) -> bool {
+    match group {
+        "idx" => symbol.ends_with(".JK") || symbol == "^JKSE",
+        "commodity" => quote_type == "FUTURE" || symbol.ends_with("=F") || quote_type == "ETF",
+        "us" => !symbol.contains('.') && matches!(quote_type, "EQUITY" | "ETF" | "INDEX"),
+        _ => true, // no/unknown group → return everything
+    }
+}
+
+/// Symbol search (Yahoo, keyless), filtered by group server-side — powers the
+/// "add a stock/commodity" box on Home.
+pub async fn search(
+    State(state): State<AppState>,
+    Query(sq): Query<SearchQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let query = sq.q.trim();
+    if query.is_empty() {
+        return Ok(Json(json!({ "results": [] })));
+    }
+    let group = sq.group.as_deref().unwrap_or("");
+    let resp = state
+        .http
+        .get("https://query1.finance.yahoo.com/v1/finance/search")
+        .header("User-Agent", CAL_UA)
+        .query(&[("q", query), ("quotesCount", "15"), ("newsCount", "0")])
+        .send()
+        .await
+        .map_err(upstream_err)?;
+    let v: Value = resp.json().await.map_err(upstream_err)?;
+    let mut results = Vec::new();
+    if let Some(arr) = v["quotes"].as_array() {
+        for it in arr {
+            let Some(symbol) = it["symbol"].as_str() else {
+                continue;
+            };
+            if symbol.is_empty() {
+                continue;
+            }
+            let quote_type = it["quoteType"].as_str().unwrap_or("");
+            if !group_matches(group, symbol, quote_type) {
+                continue;
+            }
+            results.push(json!({
+                "symbol": symbol,
+                "name": it["shortname"].as_str().or_else(|| it["longname"].as_str()).unwrap_or(""),
+                "exchange": it["exchange"].as_str().unwrap_or(""),
+                "type": quote_type,
+            }));
+            if results.len() >= 8 {
+                break;
+            }
+        }
+    }
+    Ok(Json(json!({ "results": results })))
+}
+
+#[derive(Deserialize)]
+pub struct QuoteQuery {
+    pub symbol: String,
+    pub group: Option<String>,
+}
+
+/// Latest quote for a single (searched) symbol — for pinned Home watchlist rows.
+pub async fn quote(
+    State(state): State<AppState>,
+    Query(q): Query<QuoteQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let group = q.group.as_deref().unwrap_or("stock");
+    crate::history::fetch_quote(&state.http, &q.symbol, group)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("quote: {e}") })),
+            )
+        })
+}
+
 /// Placeholder map kept for future use (symbol metadata endpoint in M2).
 #[allow(dead_code)]
 pub type SymbolMeta = HashMap<String, Value>;

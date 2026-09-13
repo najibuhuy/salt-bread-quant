@@ -56,6 +56,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/forex", get(api::forex))
         .route("/api/currencies", get(api::currencies))
         .route("/api/calendar", get(api::calendar))
+        .route("/api/search", get(api::search))
+        .route("/api/quote", get(api::quote))
         .route("/api/history", get(api::history))
         .route(
             "/api/predictions",

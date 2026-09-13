@@ -5,7 +5,8 @@ Rust backend for the quant dashboard: ingests grouped real-time sources
 clients over one WebSocket. Frontend lives in
 [sourdough-milk-quant](https://github.com/najibuhuy/sourdough-milk-quant).
 
-Full system design: [ARCHITECTURE.md](./ARCHITECTURE.md)
+Full system design: [ARCHITECTURE.md](./ARCHITECTURE.md) ·
+Where every number comes from: [DATA_FLOW.md](./DATA_FLOW.md)
 
 ## Quickstart
 

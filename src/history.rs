@@ -42,6 +42,48 @@ fn urlencode(s: &str) -> String {
     s.replace('^', "%5E").replace('=', "%3D")
 }
 
+/// Latest quote (price/change/day range) for any instrument, from Yahoo chart
+/// meta. Used by /api/quote for user-searched symbols on the Home watchlists.
+pub async fn fetch_quote(
+    http: &reqwest::Client,
+    symbol: &str,
+    group: &str,
+) -> anyhow::Result<serde_json::Value> {
+    let ysym = yahoo_symbol(symbol, group);
+    let url = format!(
+        "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval=1d&range=5d",
+        urlencode(&ysym),
+    );
+    let v: serde_json::Value = http
+        .get(&url)
+        .header("User-Agent", UA)
+        .send()
+        .await?
+        .json()
+        .await?;
+    let meta = &v["chart"]["result"][0]["meta"];
+    let price = meta["regularMarketPrice"]
+        .as_f64()
+        .ok_or_else(|| anyhow::anyhow!("no price for {symbol}"))?;
+    let prev = meta["chartPreviousClose"]
+        .as_f64()
+        .or_else(|| meta["previousClose"].as_f64());
+    let change_pct = prev
+        .filter(|p| *p > 0.0)
+        .map(|p| (price - p) / p * 100.0)
+        .unwrap_or(0.0);
+    Ok(serde_json::json!({
+        "symbol": symbol,
+        "price": price,
+        "prev_close": prev,
+        "change_pct": change_pct,
+        "high": meta["regularMarketDayHigh"].as_f64(),
+        "low": meta["regularMarketDayLow"].as_f64(),
+        "currency": meta["currency"].as_str(),
+        "delayed": true,
+    }))
+}
+
 /// Fetch OHLC candles from Yahoo for the given instrument.
 pub async fn fetch_candles(
     http: &reqwest::Client,
