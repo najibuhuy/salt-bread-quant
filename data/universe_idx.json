@@ -1,0 +1,330 @@
+[
+{
+"symbol": "^JKSE",
+"name": "IHSG (Jakarta Composite)"
+},
+{
+"symbol": "BBCA.JK",
+"name": "Bank Central Asia"
+},
+{
+"symbol": "BBRI.JK",
+"name": "Bank Rakyat Indonesia"
+},
+{
+"symbol": "BMRI.JK",
+"name": "Bank Mandiri"
+},
+{
+"symbol": "BBNI.JK",
+"name": "Bank Negara Indonesia"
+},
+{
+"symbol": "BBTN.JK",
+"name": "Bank Tabungan Negara"
+},
+{
+"symbol": "BRIS.JK",
+"name": "Bank Syariah Indonesia"
+},
+{
+"symbol": "ARTO.JK",
+"name": "Bank Jago"
+},
+{
+"symbol": "BNGA.JK",
+"name": "Bank CIMB Niaga"
+},
+{
+"symbol": "MEGA.JK",
+"name": "Bank Mega"
+},
+{
+"symbol": "TLKM.JK",
+"name": "Telkom Indonesia"
+},
+{
+"symbol": "ISAT.JK",
+"name": "Indosat Ooredoo Hutchison"
+},
+{
+"symbol": "EXCL.JK",
+"name": "XL Axiata"
+},
+{
+"symbol": "TOWR.JK",
+"name": "Sarana Menara Nusantara"
+},
+{
+"symbol": "TBIG.JK",
+"name": "Tower Bersama"
+},
+{
+"symbol": "ASII.JK",
+"name": "Astra International"
+},
+{
+"symbol": "UNTR.JK",
+"name": "United Tractors"
+},
+{
+"symbol": "AUTO.JK",
+"name": "Astra Otoparts"
+},
+{
+"symbol": "UNVR.JK",
+"name": "Unilever Indonesia"
+},
+{
+"symbol": "ICBP.JK",
+"name": "Indofood CBP"
+},
+{
+"symbol": "INDF.JK",
+"name": "Indofood Sukses Makmur"
+},
+{
+"symbol": "MYOR.JK",
+"name": "Mayora Indah"
+},
+{
+"symbol": "KLBF.JK",
+"name": "Kalbe Farma"
+},
+{
+"symbol": "SIDO.JK",
+"name": "Sido Muncul"
+},
+{
+"symbol": "KAEF.JK",
+"name": "Kimia Farma"
+},
+{
+"symbol": "AMRT.JK",
+"name": "Sumber Alfaria Trijaya"
+},
+{
+"symbol": "MAPI.JK",
+"name": "Mitra Adiperkasa"
+},
+{
+"symbol": "ACES.JK",
+"name": "Aspirasi Hidup Indonesia"
+},
+{
+"symbol": "ERAA.JK",
+"name": "Erajaya Swasembada"
+},
+{
+"symbol": "CPIN.JK",
+"name": "Charoen Pokphand"
+},
+{
+"symbol": "JPFA.JK",
+"name": "Japfa Comfeed"
+},
+{
+"symbol": "GOTO.JK",
+"name": "GoTo Gojek Tokopedia"
+},
+{
+"symbol": "BUKA.JK",
+"name": "Bukalapak"
+},
+{
+"symbol": "EMTK.JK",
+"name": "Elang Mahkota Teknologi"
+},
+{
+"symbol": "SCMA.JK",
+"name": "Surya Citra Media"
+},
+{
+"symbol": "MNCN.JK",
+"name": "Media Nusantara Citra"
+},
+{
+"symbol": "ADRO.JK",
+"name": "Alamtri Resources (Adaro)"
+},
+{
+"symbol": "PTBA.JK",
+"name": "Bukit Asam"
+},
+{
+"symbol": "ITMG.JK",
+"name": "Indo Tambangraya Megah"
+},
+{
+"symbol": "HRUM.JK",
+"name": "Harum Energy"
+},
+{
+"symbol": "BUMI.JK",
+"name": "Bumi Resources"
+},
+{
+"symbol": "ANTM.JK",
+"name": "Aneka Tambang"
+},
+{
+"symbol": "INCO.JK",
+"name": "Vale Indonesia"
+},
+{
+"symbol": "MDKA.JK",
+"name": "Merdeka Copper Gold"
+},
+{
+"symbol": "AMMN.JK",
+"name": "Amman Mineral"
+},
+{
+"symbol": "BRMS.JK",
+"name": "Bumi Resources Minerals"
+},
+{
+"symbol": "TINS.JK",
+"name": "Timah"
+},
+{
+"symbol": "MBMA.JK",
+"name": "Merdeka Battery Materials"
+},
+{
+"symbol": "NCKL.JK",
+"name": "Trimegah Bangun Persada"
+},
+{
+"symbol": "PGAS.JK",
+"name": "Perusahaan Gas Negara"
+},
+{
+"symbol": "MEDC.JK",
+"name": "Medco Energi"
+},
+{
+"symbol": "ELSA.JK",
+"name": "Elnusa"
+},
+{
+"symbol": "AKRA.JK",
+"name": "AKR Corporindo"
+},
+{
+"symbol": "ESSA.JK",
+"name": "ESSA Industries"
+},
+{
+"symbol": "BRPT.JK",
+"name": "Barito Pacific"
+},
+{
+"symbol": "TPIA.JK",
+"name": "Chandra Asri Pacific"
+},
+{
+"symbol": "BREN.JK",
+"name": "Barito Renewables"
+},
+{
+"symbol": "CUAN.JK",
+"name": "Petrindo Jaya Kreasi"
+},
+{
+"symbol": "PANI.JK",
+"name": "Pantai Indah Kapuk Dua"
+},
+{
+"symbol": "SMGR.JK",
+"name": "Semen Indonesia"
+},
+{
+"symbol": "INTP.JK",
+"name": "Indocement"
+},
+{
+"symbol": "INKP.JK",
+"name": "Indah Kiat Pulp & Paper"
+},
+{
+"symbol": "TKIM.JK",
+"name": "Pabrik Kertas Tjiwi Kimia"
+},
+{
+"symbol": "BSDE.JK",
+"name": "Bumi Serpong Damai"
+},
+{
+"symbol": "CTRA.JK",
+"name": "Ciputra Development"
+},
+{
+"symbol": "PWON.JK",
+"name": "Pakuwon Jati"
+},
+{
+"symbol": "SMRA.JK",
+"name": "Summarecon Agung"
+},
+{
+"symbol": "WIKA.JK",
+"name": "Wijaya Karya"
+},
+{
+"symbol": "PTPP.JK",
+"name": "PP (Persero)"
+},
+{
+"symbol": "ADHI.JK",
+"name": "Adhi Karya"
+},
+{
+"symbol": "JSMR.JK",
+"name": "Jasa Marga"
+},
+{
+"symbol": "GGRM.JK",
+"name": "Gudang Garam"
+},
+{
+"symbol": "HMSP.JK",
+"name": "HM Sampoerna"
+},
+{
+"symbol": "AALI.JK",
+"name": "Astra Agro Lestari"
+},
+{
+"symbol": "LSIP.JK",
+"name": "PP London Sumatra"
+},
+{
+"symbol": "TAPG.JK",
+"name": "Triputra Agro Persada"
+},
+{
+"symbol": "DSNG.JK",
+"name": "Dharma Satya Nusantara"
+},
+{
+"symbol": "ASSA.JK",
+"name": "Adi Sarana Armada"
+},
+{
+"symbol": "BIRD.JK",
+"name": "Blue Bird"
+},
+{
+"symbol": "GIAA.JK",
+"name": "Garuda Indonesia"
+},
+{
+"symbol": "SRTG.JK",
+"name": "Saratoga Investama"
+},
+{
+"symbol": "DEWA.JK",
+"name": "Darma Henwa"
+}
+]

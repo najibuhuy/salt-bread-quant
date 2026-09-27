@@ -159,6 +159,8 @@ crypto/stocks/commodities/forex/news through the identical Hub pipeline (offline
 | `GET /api/calendar` | **ForexFactory** weekly JSON `nfs.faireconomy.media/ff_calendar_thisweek.json` | none | 15 min | **Economic Calendar** card (High/Medium, upcoming) |
 | `GET /api/search?q=` | Yahoo `v1/finance/search` | none | — | stock search (autocomplete) |
 | `GET /api/quote?symbol=&group=` | Yahoo `v8/finance/chart` meta | none | — | quote for a searched symbol |
+| `GET /api/universe?group=us\|idx\|commodity` | **Live lists, no manual editing:** S&P 500 constituents CSV (GitHub `datasets/s-and-p-500-companies`) · every IDX company via Yahoo lookup enumerated by "Tbk" (paged) · commodities = curated flagships + Yahoo futures whose name is a commodity | none | 24 h (1 h if an upstream was down → embedded `data/*.json` fallback) | scrollable Home universes, search |
+| `POST /api/trade/deposit` · `POST /api/trade/order` · `GET /api/trade/portfolio` | **PostgreSQL** `trade_ledger` — paper trading (simulated cash, fills at the live quote) | — | DB | **Trade** page |
 | `GET /api/history?symbol=&group=&range=&interval=` | Yahoo `v8/finance/chart` | none | — | **Statistics** candlestick chart + indicators |
 | `GET /api/predictions` · `POST /api/predictions` | **PostgreSQL** (optional) | — | DB | **Learning** journal / Save prediction |
 

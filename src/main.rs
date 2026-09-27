@@ -10,7 +10,7 @@ mod ws;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use dashmap::DashMap;
 use tower_http::cors::CorsLayer;
@@ -47,7 +47,11 @@ async fn main() -> anyhow::Result<()> {
         db,
         fx_cache: Arc::new(DashMap::new()),
         cal_cache: Arc::new(DashMap::new()),
+        universe_cache: Arc::new(DashMap::new()),
     };
+
+    // Live symbol universes (S&P 500, IDX, commodities) — warm the cache now.
+    tokio::spawn(api::warm_universe(state.clone()));
 
     let app = Router::new()
         .route("/api/health", get(api::health))
@@ -59,6 +63,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/search", get(api::search))
         .route("/api/quote", get(api::quote))
         .route("/api/history", get(api::history))
+        .route("/api/universe", get(api::universe))
+        .route("/api/trade/deposit", post(api::trade_deposit))
+        .route("/api/trade/order", post(api::trade_order))
+        .route("/api/trade/portfolio", get(api::trade_portfolio))
         .route(
             "/api/predictions",
             get(api::predictions).post(api::create_prediction),

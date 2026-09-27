@@ -26,6 +26,8 @@ pub struct AppState {
     pub fx_cache: Arc<DashMap<String, (Instant, Value)>>,
     /// cached economic-calendar payload (MACRO_SOURCE), refreshed every 15 min
     pub cal_cache: Arc<DashMap<String, (Instant, Value)>>,
+    /// group -> (expires_at, {items, source}) — live symbol universes, refreshed daily
+    pub universe_cache: Arc<DashMap<String, (Instant, Value)>>,
 }
 
 pub async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -293,6 +295,51 @@ fn group_matches(group: &str, symbol: &str, quote_type: &str) -> bool {
     }
 }
 
+/// Local matches from the (live, cached) universe: symbol or name contains the
+/// query. Yahoo's search is globally ranked and capped, so a generic word like
+/// "bank" never surfaces .JK names on its own — the universe guarantees the
+/// card's own market shows up first, instantly.
+async fn universe_matches(state: &AppState, group: &str, query: &str) -> Vec<Value> {
+    let (exchange, kind) = match group {
+        "idx" => ("JKT", "EQUITY"),
+        "commodity" => ("FUT", "FUTURE"),
+        "us" => ("US", "EQUITY"),
+        _ => return Vec::new(),
+    };
+    let q = query.to_lowercase();
+    let (items, _) = load_universe(state, group).await;
+    // rank: ticker prefix > name prefix > substring, then alphabetical
+    let mut hits: Vec<(u8, String, Value)> = items
+        .into_iter()
+        .filter_map(|it| {
+            let sym = it["symbol"].as_str().unwrap_or("").to_lowercase();
+            let name = it["name"].as_str().unwrap_or("").to_lowercase();
+            let rank = if sym.starts_with(&q) {
+                0
+            } else if name.starts_with(&q) {
+                1
+            } else if sym.contains(&q) || name.contains(&q) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, sym, it))
+        })
+        .collect();
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    hits.into_iter()
+        .take(8)
+        .map(|(_, _, it)| {
+            json!({
+                "symbol": it["symbol"].clone(),
+                "name": it["name"].clone(),
+                "exchange": exchange,
+                "type": kind,
+            })
+        })
+        .collect()
+}
+
 /// Symbol search (Yahoo, keyless), filtered by group server-side — powers the
 /// "add a stock/commodity" box on Home.
 pub async fn search(
@@ -313,7 +360,8 @@ pub async fn search(
         .await
         .map_err(upstream_err)?;
     let v: Value = resp.json().await.map_err(upstream_err)?;
-    let mut results = Vec::new();
+    // universe first (instant, reliable), then Yahoo extras not already listed
+    let mut results = universe_matches(&state, group, query).await;
     if let Some(arr) = v["quotes"].as_array() {
         for it in arr {
             let Some(symbol) = it["symbol"].as_str() else {
@@ -326,13 +374,16 @@ pub async fn search(
             if !group_matches(group, symbol, quote_type) {
                 continue;
             }
+            if results.iter().any(|r| r["symbol"] == symbol) {
+                continue;
+            }
             results.push(json!({
                 "symbol": symbol,
                 "name": it["shortname"].as_str().or_else(|| it["longname"].as_str()).unwrap_or(""),
                 "exchange": it["exchange"].as_str().unwrap_or(""),
                 "type": quote_type,
             }));
-            if results.len() >= 8 {
+            if results.len() >= 12 {
                 break;
             }
         }
@@ -366,3 +417,398 @@ pub async fn quote(
 /// Placeholder map kept for future use (symbol metadata endpoint in M2).
 #[allow(dead_code)]
 pub type SymbolMeta = HashMap<String, Value>;
+
+// ---------------------------------------------------------------------------
+// Symbol universe — fetched LIVE from free sources and cached (24h), so new
+// listings appear automatically without editing any file:
+//   us        S&P 500 constituents — datasets/s-and-p-500-companies (GitHub, maintained)
+//   idx       every IDX-listed company — Yahoo lookup enumerated via "Tbk", paged
+//   commodity curated flagship futures + any Yahoo futures whose name is a commodity
+// The embedded JSON snapshots are only a fallback when an upstream is unreachable.
+// ---------------------------------------------------------------------------
+const UNIVERSE_US: &str = include_str!("../data/universe_us.json");
+const UNIVERSE_IDX: &str = include_str!("../data/universe_idx.json");
+const UNIVERSE_COMMODITY: &str = include_str!("../data/universe_commodity.json");
+const UNIVERSE_TTL_LIVE: Duration = Duration::from_secs(24 * 3600);
+const UNIVERSE_TTL_FALLBACK: Duration = Duration::from_secs(3600);
+
+fn universe_fallback(raw: &str) -> Vec<Value> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+fn uitem(symbol: &str, name: &str) -> Value {
+    json!({ "symbol": symbol, "name": name })
+}
+
+/// Minimal CSV field splitter that honours double quotes (names contain commas).
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_q = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => in_q = !in_q,
+            ',' if !in_q => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(ch),
+        }
+    }
+    out.push(cur);
+    out
+}
+
+async fn fetch_sp500(http: &reqwest::Client) -> anyhow::Result<Vec<Value>> {
+    let body = http
+        .get("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv")
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let mut items: Vec<Value> = body
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f = csv_fields(l);
+            let sym = f.first()?.trim();
+            let name = f.get(1)?.trim();
+            (!sym.is_empty()).then(|| uitem(&sym.replace('.', "-"), name))
+        })
+        .collect();
+    anyhow::ensure!(items.len() >= 400, "sp500 list too short ({})", items.len());
+    items.sort_by(|a, b| a["symbol"].as_str().cmp(&b["symbol"].as_str()));
+    Ok(items)
+}
+
+async fn yahoo_lookup(
+    http: &reqwest::Client,
+    query: &str,
+    kind: &str,
+    count: u32,
+    start: u32,
+) -> anyhow::Result<Vec<Value>> {
+    let params: [(&str, String); 7] = [
+        ("formatted", "false".into()),
+        ("lang", "en-US".into()),
+        ("region", "US".into()),
+        ("query", query.into()),
+        ("type", kind.into()),
+        ("count", count.to_string()),
+        ("start", start.to_string()),
+    ];
+    let v: Value = http
+        .get("https://query2.finance.yahoo.com/v1/finance/lookup")
+        .header("User-Agent", CAL_UA)
+        .query(&params)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(v["finance"]["result"][0]["documents"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default())
+}
+
+/// Every IDX-listed company: almost all carry "Tbk" (Terbuka) in their name, so
+/// paging Yahoo's lookup for that word enumerates the exchange (~800+ names).
+async fn fetch_idx(http: &reqwest::Client) -> anyhow::Result<Vec<Value>> {
+    let mut seen = std::collections::BTreeMap::<String, String>::new();
+    let mut start = 0u32;
+    loop {
+        let docs = yahoo_lookup(http, "Tbk", "equity", 500, start).await?;
+        for d in &docs {
+            if let Some(sym) = d["symbol"].as_str() {
+                if sym.ends_with(".JK") {
+                    seen.entry(sym.to_string())
+                        .or_insert_with(|| d["shortName"].as_str().unwrap_or("").to_string());
+                }
+            }
+        }
+        if docs.len() < 500 || start >= 2500 {
+            break;
+        }
+        start += 500;
+    }
+    anyhow::ensure!(seen.len() >= 300, "idx list too short ({})", seen.len());
+    let mut items = vec![uitem("^JKSE", "IHSG (Jakarta Composite)")];
+    items.extend(seen.into_iter().map(|(s, n)| uitem(&s, &n)));
+    Ok(items)
+}
+
+const COMMODITY_KEYWORDS: &[&str] = &[
+    "gold", "silver", "platinum", "palladium", "copper", "aluminum", "zinc", "nickel", "lithium",
+    "uranium", "cobalt", "crude", "brent", "gasoline", "heating oil", "ulsd", "natural gas",
+    "propane", "ethanol", "wheat", "corn", "soybean", "oat", "rice", "sorghum", "canola",
+    "coffee", "cotton", "sugar", "cocoa", "orange juice", "cattle", "hog", "lumber", "milk",
+    "cheese", "butter", "whey",
+];
+const COMMODITY_EXCLUDE: &[&str] = &[
+    "micro", "e-mini", "mini", "tas", "btic", "e-nano", "spot", "index", "ratio", "stock",
+];
+
+fn is_commodity_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    COMMODITY_KEYWORDS.iter().any(|k| n.contains(k)) && !COMMODITY_EXCLUDE.iter().any(|x| n.contains(x))
+}
+
+/// Curated flagships first (gold/silver/oil/… guaranteed), then any other
+/// Yahoo-listed futures whose name reads like a commodity (lumber, zinc, uranium…).
+async fn fetch_commodities(http: &reqwest::Client) -> Vec<Value> {
+    let mut items = universe_fallback(UNIVERSE_COMMODITY);
+    let mut have: std::collections::HashSet<String> = items
+        .iter()
+        .filter_map(|i| i["symbol"].as_str().map(str::to_string))
+        .collect();
+    for start in [0u32, 200] {
+        let Ok(docs) = yahoo_lookup(http, "=F", "future", 200, start).await else {
+            break;
+        };
+        let n = docs.len();
+        for d in docs {
+            let (Some(sym), Some(name)) = (d["symbol"].as_str(), d["shortName"].as_str()) else {
+                continue;
+            };
+            if !sym.ends_with("=F") || have.contains(sym) || !is_commodity_name(name) {
+                continue;
+            }
+            // drop the ",Dec-2026" contract-month suffix for a cleaner label
+            let clean = name.split(',').next().unwrap_or(name).trim().to_string();
+            have.insert(sym.to_string());
+            items.push(uitem(sym, &clean));
+        }
+        if n < 200 {
+            break;
+        }
+    }
+    items
+}
+
+/// Cached live universe for a group; falls back to the embedded snapshot and
+/// retries sooner (1h) when an upstream was down.
+async fn load_universe(state: &AppState, group: &str) -> (Vec<Value>, &'static str) {
+    if let Some(e) = state.universe_cache.get(group) {
+        if Instant::now() < e.0 {
+            let items = e.1["items"].as_array().cloned().unwrap_or_default();
+            let src: &'static str = if e.1["source"] == "live" { "live" } else { "fallback" };
+            return (items, src);
+        }
+    }
+    let (items, source): (Vec<Value>, &'static str) = match group {
+        "us" => match fetch_sp500(&state.http).await {
+            Ok(v) => (v, "live"),
+            Err(e) => {
+                tracing::warn!("universe us: {e:#} — using embedded fallback");
+                (universe_fallback(UNIVERSE_US), "fallback")
+            }
+        },
+        "idx" => match fetch_idx(&state.http).await {
+            Ok(v) => (v, "live"),
+            Err(e) => {
+                tracing::warn!("universe idx: {e:#} — using embedded fallback");
+                (universe_fallback(UNIVERSE_IDX), "fallback")
+            }
+        },
+        "commodity" => (fetch_commodities(&state.http).await, "live"),
+        _ => return (Vec::new(), "fallback"),
+    };
+    let ttl = if source == "live" { UNIVERSE_TTL_LIVE } else { UNIVERSE_TTL_FALLBACK };
+    state.universe_cache.insert(
+        group.to_string(),
+        (Instant::now() + ttl, json!({ "items": items.clone(), "source": source })),
+    );
+    (items, source)
+}
+
+/// Pre-warm all three universes at startup so the first Home load is instant.
+pub async fn warm_universe(state: AppState) {
+    for g in ["us", "idx", "commodity"] {
+        let (items, source) = load_universe(&state, g).await;
+        tracing::info!(group = g, count = items.len(), source, "universe loaded");
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UniverseQuery {
+    pub group: String,
+}
+
+pub async fn universe(
+    State(state): State<AppState>,
+    Query(q): Query<UniverseQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !matches!(q.group.as_str(), "us" | "idx" | "commodity") {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("unknown group {}", q.group) })),
+        ));
+    }
+    let (items, source) = load_universe(&state, &q.group).await;
+    Ok(Json(json!({
+        "group": q.group,
+        "count": items.len(),
+        "source": source,
+        "items": items,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Paper trading — a LOCAL SIMULATED account (no real broker, no real money).
+// Fills happen at the live quote; cash and positions live in Postgres.
+// ---------------------------------------------------------------------------
+fn db_off() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({ "error": "persistence disabled — set DATABASE_URL to enable trading" })),
+    )
+}
+
+fn db_err(e: anyhow::Error) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({ "error": format!("db: {e}") })),
+    )
+}
+
+#[derive(Deserialize)]
+pub struct DepositBody {
+    pub amount: f64,
+    pub note: Option<String>,
+}
+
+/// Add (or, with a negative amount, withdraw) simulated cash.
+pub async fn trade_deposit(
+    State(state): State<AppState>,
+    Json(b): Json<DepositBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !b.amount.is_finite() || b.amount == 0.0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "amount must be a non-zero number" })),
+        ));
+    }
+    match state.db.trade_deposit(b.amount, b.note.as_deref()).await {
+        Ok(Some(id)) => Ok(Json(json!({ "id": id, "amount": b.amount }))),
+        Ok(None) => Err(db_off()),
+        Err(e) => Err(db_err(e)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct OrderBody {
+    pub symbol: String,
+    pub group: String,
+    pub side: String,
+    pub qty: f64,
+}
+
+/// Market order filled at the live quote. Buys need enough cash; sells need
+/// enough position.
+pub async fn trade_order(
+    State(state): State<AppState>,
+    Json(b): Json<OrderBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !state.db.enabled() {
+        return Err(db_off());
+    }
+    let side = b.side.to_lowercase();
+    if side != "buy" && side != "sell" {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "side must be buy or sell" })),
+        ));
+    }
+    if !b.qty.is_finite() || b.qty <= 0.0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "qty must be > 0" })),
+        ));
+    }
+    let symbol = b.symbol.trim().to_uppercase();
+    let quote = crate::history::fetch_quote(&state.http, &symbol, &b.group)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("quote: {e}") })),
+            )
+        })?;
+    let price = quote["price"].as_f64().unwrap_or(0.0);
+    if price <= 0.0 {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": "no live price for symbol" })),
+        ));
+    }
+    let total = b.qty * price;
+    if side == "buy" {
+        let cash = state.db.trade_cash().await.map_err(db_err)?;
+        if cash + 1e-9 < total {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("insufficient cash: have {cash:.2}, need {total:.2}") })),
+            ));
+        }
+    } else {
+        let held = state
+            .db
+            .trade_positions()
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .find(|p| p.symbol == symbol)
+            .map(|p| p.qty)
+            .unwrap_or(0.0);
+        if held + 1e-9 < b.qty {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("insufficient position: hold {held}, selling {}", b.qty) })),
+            ));
+        }
+    }
+    match state.db.trade_record(&symbol, &b.group, &side, b.qty, price).await {
+        Ok(Some(id)) => Ok(Json(json!({
+            "id": id, "symbol": symbol, "side": side, "qty": b.qty,
+            "price": price, "total": total, "ts": now_ms(),
+        }))),
+        Ok(None) => Err(db_off()),
+        Err(e) => Err(db_err(e)),
+    }
+}
+
+/// Cash, open positions with live P&L, total equity, and recent activity.
+pub async fn trade_portfolio(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !state.db.enabled() {
+        return Ok(Json(json!({ "enabled": false, "cash": 0.0, "equity": 0.0, "positions": [], "ledger": [] })));
+    }
+    let cash = state.db.trade_cash().await.map_err(db_err)?;
+    let positions = state.db.trade_positions().await.map_err(db_err)?;
+    let ledger = state.db.trade_ledger(100).await.map_err(db_err)?;
+    let mut equity = cash;
+    let mut enriched = Vec::with_capacity(positions.len());
+    for p in positions {
+        let price = crate::history::fetch_quote(&state.http, &p.symbol, &p.group)
+            .await
+            .ok()
+            .and_then(|q| q["price"].as_f64());
+        let (market_value, pnl, pnl_pct) = match price {
+            Some(px) => {
+                let mv = p.qty * px;
+                equity += mv;
+                let pct = if p.avg_cost > 0.0 { (px - p.avg_cost) / p.avg_cost * 100.0 } else { 0.0 };
+                (Some(mv), Some((px - p.avg_cost) * p.qty), Some(pct))
+            }
+            None => (None, None, None),
+        };
+        enriched.push(json!({
+            "symbol": p.symbol, "group": p.group, "qty": p.qty, "avg_cost": p.avg_cost,
+            "price": price, "market_value": market_value, "pnl": pnl, "pnl_pct": pnl_pct,
+        }));
+    }
+    Ok(Json(json!({
+        "enabled": true, "cash": cash, "equity": equity,
+        "positions": enriched, "ledger": ledger, "ts": now_ms(),
+    })))
+}

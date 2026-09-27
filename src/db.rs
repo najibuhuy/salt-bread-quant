@@ -199,5 +199,161 @@ async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {
     )
     .execute(pool)
     .await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS trade_ledger (
+            id      BIGSERIAL PRIMARY KEY,
+            kind    TEXT NOT NULL,
+            amount  DOUBLE PRECISION NOT NULL,
+            symbol  TEXT,
+            grp     TEXT,
+            qty     DOUBLE PRECISION,
+            price   DOUBLE PRECISION,
+            ts      BIGINT NOT NULL,
+            note    TEXT
+        )",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Paper-trading ledger — a LOCAL SIMULATED account. One table records cash moves
+// (deposit/withdraw) and fills (buy/sell) with a signed cash `amount`, so
+// cash = SUM(amount) and positions aggregate buys/sells per symbol.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct Position {
+    pub symbol: String,
+    pub group: String,
+    pub qty: f64,
+    pub avg_cost: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LedgerRow {
+    pub id: i64,
+    pub kind: String,
+    pub amount: f64,
+    pub symbol: Option<String>,
+    pub group: Option<String>,
+    pub qty: Option<f64>,
+    pub price: Option<f64>,
+    pub ts: i64,
+    pub note: Option<String>,
+}
+
+impl Db {
+    pub async fn trade_deposit(&self, amount: f64, note: Option<&str>) -> anyhow::Result<Option<i64>> {
+        let Some(pool) = &self.pool else {
+            return Ok(None);
+        };
+        let row = sqlx::query(
+            "INSERT INTO trade_ledger (kind, amount, ts, note) VALUES ('deposit', $1, $2, $3) RETURNING id",
+        )
+        .bind(amount)
+        .bind(now_ms())
+        .bind(note)
+        .fetch_one(pool)
+        .await?;
+        Ok(Some(row.try_get::<i64, _>("id")?))
+    }
+
+    /// Record a filled market order. `side` is "buy" | "sell"; the cash effect is signed.
+    pub async fn trade_record(
+        &self,
+        symbol: &str,
+        group: &str,
+        side: &str,
+        qty: f64,
+        price: f64,
+    ) -> anyhow::Result<Option<i64>> {
+        let Some(pool) = &self.pool else {
+            return Ok(None);
+        };
+        let amount = if side == "buy" { -(qty * price) } else { qty * price };
+        let row = sqlx::query(
+            "INSERT INTO trade_ledger (kind, amount, symbol, grp, qty, price, ts)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        )
+        .bind(side)
+        .bind(amount)
+        .bind(symbol)
+        .bind(group)
+        .bind(qty)
+        .bind(price)
+        .bind(now_ms())
+        .fetch_one(pool)
+        .await?;
+        Ok(Some(row.try_get::<i64, _>("id")?))
+    }
+
+    pub async fn trade_cash(&self) -> anyhow::Result<f64> {
+        let Some(pool) = &self.pool else {
+            return Ok(0.0);
+        };
+        let row = sqlx::query(
+            "SELECT COALESCE(SUM(amount), 0)::DOUBLE PRECISION AS cash FROM trade_ledger",
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(row.try_get::<f64, _>("cash")?)
+    }
+
+    pub async fn trade_positions(&self) -> anyhow::Result<Vec<Position>> {
+        let Some(pool) = &self.pool else {
+            return Ok(vec![]);
+        };
+        let rows = sqlx::query(
+            "SELECT symbol, grp,
+                    SUM(CASE WHEN kind='buy' THEN qty WHEN kind='sell' THEN -qty ELSE 0 END)::DOUBLE PRECISION AS qty,
+                    (SUM(CASE WHEN kind='buy' THEN qty*price ELSE 0 END)
+                     / NULLIF(SUM(CASE WHEN kind='buy' THEN qty ELSE 0 END), 0))::DOUBLE PRECISION AS avg_cost
+             FROM trade_ledger
+             WHERE symbol IS NOT NULL
+             GROUP BY symbol, grp
+             HAVING SUM(CASE WHEN kind='buy' THEN qty WHEN kind='sell' THEN -qty ELSE 0 END) > 1e-9",
+        )
+        .fetch_all(pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(Position {
+                    symbol: r.try_get("symbol")?,
+                    group: r.try_get::<Option<String>, _>("grp")?.unwrap_or_default(),
+                    qty: r.try_get("qty")?,
+                    avg_cost: r.try_get::<Option<f64>, _>("avg_cost")?.unwrap_or(0.0),
+                })
+            })
+            .collect()
+    }
+
+    pub async fn trade_ledger(&self, limit: i64) -> anyhow::Result<Vec<LedgerRow>> {
+        let Some(pool) = &self.pool else {
+            return Ok(vec![]);
+        };
+        let rows = sqlx::query(
+            "SELECT id, kind, amount, symbol, grp, qty, price, ts, note
+             FROM trade_ledger ORDER BY ts DESC LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(LedgerRow {
+                    id: r.try_get("id")?,
+                    kind: r.try_get("kind")?,
+                    amount: r.try_get("amount")?,
+                    symbol: r.try_get("symbol")?,
+                    group: r.try_get("grp")?,
+                    qty: r.try_get("qty")?,
+                    price: r.try_get("price")?,
+                    ts: r.try_get("ts")?,
+                    note: r.try_get("note")?,
+                })
+            })
+            .collect()
+    }
 }
