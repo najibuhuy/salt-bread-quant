@@ -33,6 +33,7 @@ Selling points: **real-time**, **good analytics**, **excellent UX**.
 
 - Each **source adapter** runs as an independent tokio task (WebSocket ingest or REST poller) and publishes normalized events into one **broadcast hub**.
 - The **snapshot cache** keeps the latest value per topic so a client connecting at any moment immediately gets full state, then live deltas.
+- The **chart workspace** (`src/market/`) works the other way round: clients ask on `/ws/market` for the markets they look at, and one upstream subscription is shared by all who watch the same thing and closed after the last.
 - Clients hold **one WebSocket** to the backend; the backend multiplexes all upstream feeds. Adding a source never changes the frontend contract.
 
 ## 3. Source groups
@@ -72,6 +73,26 @@ src/
   model.rs       envelope + typed payloads (Ticker, ForexRate, NewsItem, StockQuote)
   api.rs         REST: /api/health /api/snapshot /api/news /api/forex /api/symbols
   ws.rs          client WebSocket endpoint (initial snapshot + live stream)
+  indicators.rs  SMA/EMA/RSI/MACD/Bollinger, shared by screener and alerts
+  screener.rs    technical rating of a list of markets
+  alerts.rs      alerts engine: conditions, drawn lines, log; one task over the streams
+  workspace.rs   JSON documents and alerts, in Postgres or an atomically written file
+  orders.rs      paper limit/stop orders and their fill loop
+  market/        the chart workspace's market data (docs/market-api.md)
+    id.rs        EXCHANGE:CODE ids, Yahoo suffixes, hours and currencies
+    interval.rs  bar sizes and how one is built from smaller ones
+    session.rs   a future's regular hours, a stock's extended ones
+    bars.rs      any interval, paged back to the first bar
+    upstream.rs  the one HTTP client: per-host limits and cooldowns
+    proxy.rs     MARKET_PROXY, for both REST and WebSockets
+    cache.rs     short-lived answers; the same question at once is asked once
+    binance.rs bybit.rs okx.rs gate.rs mexc.rs bitget.rs yahoo.rs   one adapter each
+    mux.rs       one WebSocket per exchange endpoint, shared by its channels
+    stream.rs    who watches what: feeders, REST while a WebSocket is down
+    book.rs      an order book kept from a snapshot and its changes
+    ws.rs routes.rs      /ws/market and /api/market/*
+    quotes.rs info.rs search.rs news.rs heatmap.rs gex.rs footprint.rs liqs.rs liqmap.rs
+    mock.rs      every market simulated, for MOCK_SOURCES=1
   sources/
     mod.rs       source registry, spawn-with-restart supervisor
     binance.rs   Binance combined-stream WebSocket (crypto tickers)
@@ -122,6 +143,7 @@ The client never polls: one WS connection, server pushes. REST exists for initia
 | **M1 (this)** | Architecture, backend with 4 live sources, frontend shell + fully live Home, Docker, K8s skeleton |
 | **M2** | Statistics: Binance depth (order book) live view, candlesticks, indicator engine (SMA/EMA/RSI/MACD/Bollinger), backtest-lite per symbol |
 | **M3** | Learning: Postgres persistence, prediction journal (method, symbol, horizon, verdict), outcome tracking vs realized prices, accuracy dashboards |
+| **Chart workspace** ✅ | Any market by one id, custom intervals, streams, footprint, liquidation map, options gamma, screener, heatmaps, server-side alerts, saved layouts, paper limit/stop orders ([docs/market-api.md](./docs/market-api.md)) |
 | **M4** | Model lab: export Learning history as training data, walk-forward evaluation, first ML models (logistic/GBM), paper-trading loop |
 | **M5** | Hardening: authn, Redis fan-out, K8s deploy with HPA, Grafana observability |
 
@@ -143,6 +165,9 @@ CRYPTO_SYMBOLS=btcusdt,ethusdt,solusdt
 # NEWS_SOURCE
 NEWS_FEEDS=default          # or comma-separated RSS URLs
 NEWS_POLL_SECS=60
+
+# chart workspace without DATABASE_URL
+WORKSPACE_FILE=./workspace.json
 
 # server
 PORT=8080

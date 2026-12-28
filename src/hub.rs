@@ -33,7 +33,8 @@ impl Hub {
             let mut news = self.news.write().expect("news lock");
             news.push_front(env.clone());
             news.truncate(NEWS_BUFFER);
-        } else {
+        } else if env.kind != "alert" {
+            // An alert is news once: replayed, every reload would ring again.
             self.cache
                 .insert(format!("{}:{}", env.kind, env.symbol), env.clone());
         }

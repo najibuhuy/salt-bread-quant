@@ -1,4 +1,6 @@
 /target
 .env
 nohup.out
+# the workspace without a database, and what is left of it if a write fails
+/workspace.json*
 k8s/secret.yaml

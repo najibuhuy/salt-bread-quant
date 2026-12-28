@@ -1,10 +1,16 @@
+mod alerts;
 mod api;
 mod config;
 mod db;
 mod history;
 mod hub;
+mod indicators;
+mod market;
 mod model;
+mod orders;
+mod screener;
 mod sources;
+mod workspace;
 mod ws;
 
 use std::sync::Arc;
@@ -26,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let cfg = Arc::new(config::Config::from_env());
+    let cfg = Arc::new(config::Config::from_env()?);
     let hub = Arc::new(hub::Hub::new());
     tracing::info!(?cfg, "configuration loaded");
 
@@ -36,9 +42,20 @@ async fn main() -> anyhow::Result<()> {
         .timeout(Duration::from_secs(15))
         .build()?;
 
+    let market = market::Market::through(cfg.market_proxy.clone(), cfg.mock)?;
+    let streams = market::stream::Streams::new(market.clone(), &cfg.binance_ws_base);
+
     // M3: optional Postgres. Disabled gracefully when DATABASE_URL is unset.
     let db = db::Db::connect(cfg.database_url.as_deref()).await;
     tokio::spawn(score_loop(db.clone(), http.clone()));
+    let store = workspace::Store::open(
+        db.pool().cloned(),
+        cfg.database_url.is_some(),
+        std::path::Path::new(&cfg.workspace_file),
+    )
+    .await;
+    let alerts = alerts::Engine::new(store.clone(), hub.clone(), streams.clone());
+    tokio::spawn(alerts.clone().run());
 
     let state = api::AppState {
         cfg: cfg.clone(),
@@ -48,10 +65,16 @@ async fn main() -> anyhow::Result<()> {
         fx_cache: Arc::new(DashMap::new()),
         cal_cache: Arc::new(DashMap::new()),
         universe_cache: Arc::new(DashMap::new()),
+        market,
+        streams,
+        store,
+        alerts,
     };
 
     // Live symbol universes (S&P 500, IDX, commodities) — warm the cache now.
     tokio::spawn(api::warm_universe(state.clone()));
+    // Pending paper orders (only with Postgres).
+    tokio::spawn(orders::fill_loop(state.clone()));
 
     let app = Router::new()
         .route("/api/health", get(api::health))
@@ -72,6 +95,11 @@ async fn main() -> anyhow::Result<()> {
             get(api::predictions).post(api::create_prediction),
         )
         .route("/ws", get(ws::ws_handler))
+        .merge(market::routes::router())
+        .route("/api/screener", post(screener::screener))
+        .merge(alerts::router())
+        .merge(workspace::router())
+        .merge(orders::router())
         // M1: permissive CORS for local dev; locked down in the hardening milestone.
         .layer(CorsLayer::permissive())
         .with_state(state);

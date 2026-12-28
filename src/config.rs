@@ -1,5 +1,7 @@
 use std::env;
 
+use crate::market::proxy::Proxy;
+
 fn list(key: &str, default: &str) -> Vec<String> {
     env::var(key)
         .unwrap_or_else(|_| default.to_string())
@@ -55,10 +57,17 @@ pub struct Config {
     /// Optional Postgres connection string (M3 prediction journal). When unset,
     /// the app runs fully; persistence just no-ops.
     pub database_url: Option<String>,
+    /// Where the chart workspace and its alerts are kept without a database.
+    pub workspace_file: String,
+    /// The way out of the chart's markets where a network blocks an exchange.
+    /// Its login isn't shown when this is logged.
+    pub market_proxy: Option<Proxy>,
 }
 
 impl Config {
-    pub fn from_env() -> Self {
+    /// Fails on a proxy that can't be used: going out without it may be just
+    /// what it was set to prevent.
+    pub fn from_env() -> anyhow::Result<Self> {
         let feeds_raw = env::var("NEWS_FEEDS").unwrap_or_else(|_| "default".into());
         let news_feeds = if feeds_raw.trim() == "default" {
             DEFAULT_NEWS_FEEDS.iter().map(|s| s.to_string()).collect()
@@ -79,7 +88,7 @@ impl Config {
             })
             .collect();
 
-        Self {
+        Ok(Self {
             port: num("PORT", 8080) as u16,
             finnhub_key: opt("FINNHUB_API_KEY"),
             twelvedata_key: opt("TWELVEDATA_API_KEY"),
@@ -113,6 +122,8 @@ impl Config {
             news_poll_secs: num("NEWS_POLL_SECS", 60).max(30),
             mock: env::var("MOCK_SOURCES").map(|v| v == "1" || v == "true").unwrap_or(false),
             database_url: opt("DATABASE_URL"),
-        }
+            workspace_file: opt("WORKSPACE_FILE").unwrap_or_else(|| "./workspace.json".into()),
+            market_proxy: Proxy::from_env().map_err(anyhow::Error::msg)?,
+        })
     }
 }

@@ -6,7 +6,8 @@ clients over one WebSocket. Frontend lives in
 [sourdough-milk-quant](https://github.com/najibuhuy/sourdough-milk-quant).
 
 Full system design: [ARCHITECTURE.md](./ARCHITECTURE.md) ·
-Where every number comes from: [DATA_FLOW.md](./DATA_FLOW.md)
+Where every number comes from: [DATA_FLOW.md](./DATA_FLOW.md) ·
+The chart workspace's API: [docs/market-api.md](./docs/market-api.md)
 
 ## Quickstart
 
@@ -43,6 +44,16 @@ docker compose up --build
 | `GET /api/history?symbol=BTCUSDT&group=crypto` | OHLC candles (Yahoo-backed, any instrument class) for the Statistics page |
 | `GET /api/predictions` | Journaled predictions + outcomes (Learning page) |
 | `POST /api/predictions` | Save a prediction to score later (requires `DATABASE_URL`) |
+| `GET /api/market/{search,info,bars,quotes,extended,news,depth,perp,oi,footprint,liqmap,gex}` | One API for crypto exchanges, stocks, indices, currencies and futures, by `EXCHANGE:CODE`; bars of any size, paged back to the first |
+| `GET /api/market/export.csv` | The same bars as CSV |
+| `GET /ws/market` | WebSocket: subscribe to bars, depth, the whole book, trades, liquidations and quotes of any market |
+| `POST /api/screener` · `GET /api/heatmap?board=` | Technical rating of a list of markets · market maps (US, IDX, crypto, …) |
+| `/api/workspace/{kind}/{id}` | Layouts, drawings, watchlists…: JSON documents (Postgres, else a file) |
+| `/api/alerts` · `GET /api/alerts/log` | Price, indicator and drawn-line alerts, checked by the server and pushed on `/ws` |
+| `/api/trade/orders` | Limit and stop orders with take-profit/stop-loss for the paper account (requires `DATABASE_URL`) |
+
+The last seven are specified in [docs/market-api.md](./docs/market-api.md).
+There is no login and CORS is open: run it on a network you trust.
 
 Every WS message is a normalized envelope:
 
@@ -63,9 +74,30 @@ Every WS message is a normalized envelope:
 | FINANCIAL_SOURCE | TwelveData (forex) | free key (optional) | ~15 s |
 | FINANCIAL_SOURCE | open.er-api.com (forex fallback) | no | ~hourly |
 | NEWS_SOURCE | RSS (MarketWatch, CNBC, CoinDesk) | no | ≤ 60 s |
+| chart workspace | Binance, Bybit, OKX (WebSocket); Gate, MEXC, Bitget (polled) | no | real-time · 2 s |
+| chart workspace | Yahoo Finance (stocks, indices, FX, futures) | no | polled, mostly delayed |
+| chart workspace | TradingView scanner (heatmaps), Deribit (options) | no | ~1 min |
+
+Some networks block exchanges (Binance perpetuals, Bybit, OKX, Bitget, MEXC and
+Deribit in some countries): their markets answer an error that says so and the rest
+go on. With `MARKET_PROXY=http://[user:pass@]host:port` (HTTP proxies only) the whole
+chart workspace goes through a proxy instead; when it is empty, `HTTPS_PROXY` is followed.
 
 Adding a provider = one adapter file in `src/sources/` + config. The envelope
 contract never changes.
+
+## Tests
+
+```bash
+cargo test                                   # offline
+LIVE_TESTS=1 cargo test live_ -- --nocapture # against the exchanges
+TEST_DATABASE_URL=postgres://… cargo test    # empties the tables of that database
+```
+
+## Third-party work
+
+The chart workspace follows [OpenBar](https://github.com/margbug01/OpenBar) (MIT), and
+its liquidation code order-flow-screener (Apache-2.0): see [`licenses/`](./licenses).
 
 ## Kubernetes
 

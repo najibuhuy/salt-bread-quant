@@ -76,6 +76,11 @@ impl Db {
         self.pool.is_some()
     }
 
+    /// The database itself, for the workspace and the pending orders.
+    pub fn pool(&self) -> Option<&PgPool> {
+        self.pool.as_ref()
+    }
+
     /// Journal a new prediction; returns its id (None when persistence is off).
     pub async fn insert_prediction(&self, p: &NewPrediction) -> anyhow::Result<Option<i64>> {
         let Some(pool) = &self.pool else {
@@ -173,7 +178,7 @@ fn row_to_prediction(r: &PgRow) -> anyhow::Result<Prediction> {
     })
 }
 
-async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {
+pub async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS predictions (
             id           BIGSERIAL PRIMARY KEY,
@@ -214,7 +219,7 @@ async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {
     )
     .execute(pool)
     .await?;
-    Ok(())
+    crate::orders::ensure_schema(pool).await
 }
 
 // ---------------------------------------------------------------------------
@@ -255,35 +260,6 @@ impl Db {
         .bind(amount)
         .bind(now_ms())
         .bind(note)
-        .fetch_one(pool)
-        .await?;
-        Ok(Some(row.try_get::<i64, _>("id")?))
-    }
-
-    /// Record a filled market order. `side` is "buy" | "sell"; the cash effect is signed.
-    pub async fn trade_record(
-        &self,
-        symbol: &str,
-        group: &str,
-        side: &str,
-        qty: f64,
-        price: f64,
-    ) -> anyhow::Result<Option<i64>> {
-        let Some(pool) = &self.pool else {
-            return Ok(None);
-        };
-        let amount = if side == "buy" { -(qty * price) } else { qty * price };
-        let row = sqlx::query(
-            "INSERT INTO trade_ledger (kind, amount, symbol, grp, qty, price, ts)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
-        )
-        .bind(side)
-        .bind(amount)
-        .bind(symbol)
-        .bind(group)
-        .bind(qty)
-        .bind(price)
-        .bind(now_ms())
         .fetch_one(pool)
         .await?;
         Ok(Some(row.try_get::<i64, _>("id")?))

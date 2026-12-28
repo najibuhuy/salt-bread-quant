@@ -38,12 +38,20 @@ pub fn yahoo_symbol(symbol: &str, group: &str) -> String {
     }
 }
 
+/// Anything but letters, digits and `-._~`: a symbol comes from the caller and
+/// must stay one part of the path.
 fn urlencode(s: &str) -> String {
-    s.replace('^', "%5E").replace('=', "%3D")
+    s.bytes()
+        .map(|b| match b {
+            b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            _ if b.is_ascii_alphanumeric() => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// Latest quote (price/change/day range) for any instrument, from Yahoo chart
-/// meta. Used by /api/quote for user-searched symbols on the Home watchlists.
+/// meta: what `orders::quote_of` falls back to when a market has no quote.
 pub async fn fetch_quote(
     http: &reqwest::Client,
     symbol: &str,

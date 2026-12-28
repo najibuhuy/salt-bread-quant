@@ -10,11 +10,15 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# raw_value: workspace documents are kept as they were written.
+serde_json = { version = "1", features = ["raw_value"] }
+# gzip: exchange symbol lists are megabytes of JSON.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
 dashmap = "6"
 rss = "2"
 chrono = "0.4"
+# Exchange sessions keep local time with its clock changes (New York, London…).
+chrono-tz = "0.10"
 anyhow = "1"
 dotenvy = "0.15"
 tracing = "0.1"

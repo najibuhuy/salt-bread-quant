@@ -158,7 +158,7 @@ crypto/stocks/commodities/forex/news through the identical Hub pipeline (offline
 | `GET /api/currencies` | open.er-api.com | none | 5 min | Currency dropdowns |
 | `GET /api/calendar` | **ForexFactory** weekly JSON `nfs.faireconomy.media/ff_calendar_thisweek.json` | none | 15 min | **Economic Calendar** card (High/Medium, upcoming) |
 | `GET /api/search?q=` | Yahoo `v1/finance/search` | none | — | stock search (autocomplete) |
-| `GET /api/quote?symbol=&group=` | Yahoo `v8/finance/chart` meta | none | — | quote for a searched symbol |
+| `GET /api/quote?symbol=&group=` | the market the chart shows (§4.1), else Yahoo `v8/finance/chart` meta | none | 1–3 s | quote for a searched symbol |
 | `GET /api/universe?group=us\|idx\|commodity` | **Live lists, no manual editing:** S&P 500 constituents CSV (GitHub `datasets/s-and-p-500-companies`) · every IDX company via Yahoo lookup enumerated by "Tbk" (paged) · commodities = curated flagships + Yahoo futures whose name is a commodity | none | 24 h (1 h if an upstream was down → embedded `data/*.json` fallback) | scrollable Home universes, search |
 | `POST /api/trade/deposit` · `POST /api/trade/order` · `GET /api/trade/portfolio` | **PostgreSQL** `trade_ledger` — paper trading (simulated cash, fills at the live quote) | — | DB | **Trade** page |
 | `GET /api/history?symbol=&group=&range=&interval=` | Yahoo `v8/finance/chart` | none | — | **Statistics** candlestick chart + indicators |
@@ -169,6 +169,38 @@ network here and covers all instrument classes with one endpoint. `src/history.r
 maps a logical `(symbol, group)` to the Yahoo symbol: crypto `BTCUSDT→BTC-USD`,
 commodity `XAUUSD→GC=F`, forex `USD/IDR→USDIDR=X`, stocks → the ticker itself.
 (Yahoo's batched `v7/quote` now returns 401 without a crumb, so we use per-symbol `v8/chart`.)
+
+---
+
+### 4.1 Chart workspace — `/api/market/*`, `/ws/market` · `src/market/`
+
+Specified in [docs/market-api.md](./docs/market-api.md). Nothing here needs a key.
+
+| Data | Provider | How | Cache |
+|---|---|---|---|
+| Crypto bars, book, trades, quotes | Binance (`data-api.binance.vision`, perpetuals `fapi.binance.com`), Bybit v5, OKX v5 | WebSocket, REST while that is down | bars 1 s, older pages 2–10 min |
+| the same | Gate v4, MEXC v3, Bitget v2 | REST every 1.5–2 s while watched | the same |
+| Stocks, indices, FX, futures | Yahoo `v8/finance/chart` and `spark` | REST every 6 s while watched | 4 s |
+| Extended hours · news of a market | Yahoo chart with `includePrePost` · `v1/finance/search`, and with under 3 items there (coins, futures) the RSS of `feeds.finance.yahoo.com` | on request | 30 s · 5 min |
+| Whole book (`book`) | the same kept book as `depth` | once a second | — |
+| Liquidations | Binance `forceOrder`, Bybit `allLiquidation`; OKX, Gate REST | WebSocket; every 5 s | — |
+| Liquidation map | bars, taker volume and open interest of Binance, Bybit, OKX, Gate — a **model**, not data | on request | until the next period |
+| Footprint | aggregated trades of the exchange, counted into price rows | on request | kept 10 min |
+| Options gamma | Deribit `get_book_summary_by_currency` | on request | 1 min |
+| Heatmaps | TradingView scanner (`america`, `indonesia`, `coin`, …) | on request | 1 min |
+| Symbol search | exchange lists (1 h) + Yahoo search | on request | 30 min |
+| Workspace, alerts, alert log | **PostgreSQL**, else `WORKSPACE_FILE` | — | — |
+| Paper orders | **PostgreSQL** `paper_orders`; filled at the live quote | checked every few seconds | — |
+
+- **Etiquette:** a few requests at a time per host; a 429/418/403 rests the whole host
+  for as long as its `Retry-After` says (longer each time), and answers meanwhile are a 503.
+- **Blocked exchanges:** where a network blocks one, its markets answer a 502 that says so
+  and the rest go on. Binance spot falls back to `data-stream.binance.vision` by itself.
+- **Proxy:** `MARKET_PROXY` (else `HTTPS_PROXY`) carries every request and WebSocket of this
+  section (`src/market/proxy.rs`); what goes wrong with the proxy itself is told as that.
+- **Alerts** are checked on the same streams the charts use, grouped by market, and fire
+  as `kind:"alert"` in group `ALERT_SOURCE` on `/ws`.
+- **Mock mode** serves all of it for any id: prices are a function of the id and the time.
 
 ---
 
@@ -198,6 +230,7 @@ commodity `XAUUSD→GC=F`, forex `USD/IDR→USDIDR=X`, stocks → the ticker its
 | News | RSS poll (60 s) → `/ws` | ≤ 60 s |
 | Economic calendar | ForexFactory JSON, 15-min cache → `/api/calendar` | up to 15 min |
 | Statistics history | Yahoo v8 on request → `/api/history` | on demand |
+| Chart workspace | exchange WebSocket → `/ws/market` | ~200 ms (Yahoo: 6 s + its delay) |
 
 ---
 
@@ -224,6 +257,9 @@ NEWS_POLL_SECS=60
 
 # persistence (optional, M3)
 DATABASE_URL=postgres://quant:quant@localhost:5432/quant   # enables Learning journal
+
+# chart workspace without DATABASE_URL
+WORKSPACE_FILE=./workspace.json
 
 # server / dev
 PORT=8080

@@ -28,6 +28,13 @@ pub struct AppState {
     pub cal_cache: Arc<DashMap<String, (Instant, Value)>>,
     /// group -> (expires_at, {items, source}) — live symbol universes, refreshed daily
     pub universe_cache: Arc<DashMap<String, (Instant, Value)>>,
+    /// The chart workspace: bars, quotes, books and trades of every market
+    pub market: Arc<crate::market::Market>,
+    /// …and what is being watched of them on /ws/market
+    pub streams: Arc<crate::market::stream::Streams>,
+    /// Workspace documents, alerts and their log: Postgres or a file
+    pub store: crate::workspace::Store,
+    pub alerts: Arc<crate::alerts::Engine>,
 }
 
 pub async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -403,7 +410,7 @@ pub async fn quote(
     Query(q): Query<QuoteQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let group = q.group.as_deref().unwrap_or("stock");
-    crate::history::fetch_quote(&state.http, &q.symbol, group)
+    crate::orders::quote_of(&state.market, &state.http, &q.symbol, group)
         .await
         .map(Json)
         .map_err(|e| {
@@ -700,6 +707,9 @@ pub struct OrderBody {
     pub group: String,
     pub side: String,
     pub qty: f64,
+    /// With a buy: sells left behind that close it at a gain or a loss.
+    pub take_profit: Option<f64>,
+    pub stop_loss: Option<f64>,
 }
 
 /// Market order filled at the live quote. Buys need enough cash; sells need
@@ -708,9 +718,9 @@ pub async fn trade_order(
     State(state): State<AppState>,
     Json(b): Json<OrderBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    if !state.db.enabled() {
+    let Some(pool) = state.db.pool() else {
         return Err(db_off());
-    }
+    };
     let side = b.side.to_lowercase();
     if side != "buy" && side != "sell" {
         return Err((
@@ -725,7 +735,7 @@ pub async fn trade_order(
         ));
     }
     let symbol = b.symbol.trim().to_uppercase();
-    let quote = crate::history::fetch_quote(&state.http, &symbol, &b.group)
+    let price = crate::orders::price_of(&state, &symbol, &b.group)
         .await
         .map_err(|e| {
             (
@@ -733,47 +743,16 @@ pub async fn trade_order(
                 Json(json!({ "error": format!("quote: {e}") })),
             )
         })?;
-    let price = quote["price"].as_f64().unwrap_or(0.0);
-    if price <= 0.0 {
-        return Err((
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": "no live price for symbol" })),
-        ));
-    }
-    let total = b.qty * price;
-    if side == "buy" {
-        let cash = state.db.trade_cash().await.map_err(db_err)?;
-        if cash + 1e-9 < total {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("insufficient cash: have {cash:.2}, need {total:.2}") })),
-            ));
-        }
-    } else {
-        let held = state
-            .db
-            .trade_positions()
-            .await
-            .map_err(db_err)?
-            .into_iter()
-            .find(|p| p.symbol == symbol)
-            .map(|p| p.qty)
-            .unwrap_or(0.0);
-        if held + 1e-9 < b.qty {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("insufficient position: hold {held}, selling {}", b.qty) })),
-            ));
-        }
-    }
-    match state.db.trade_record(&symbol, &b.group, &side, b.qty, price).await {
-        Ok(Some(id)) => Ok(Json(json!({
-            "id": id, "symbol": symbol, "side": side, "qty": b.qty,
-            "price": price, "total": total, "ts": now_ms(),
-        }))),
-        Ok(None) => Err(db_off()),
-        Err(e) => Err(db_err(e)),
-    }
+    crate::orders::check_exits(&side, price, b.take_profit, b.stop_loss)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))))?;
+    // Checked and written as one: two orders at once can't spend the same cash.
+    let exits = (b.take_profit, b.stop_loss);
+    let (id, orders) =
+        crate::orders::market_order(pool, &symbol, &b.group, &side, b.qty, price, exits).await?;
+    Ok(Json(json!({
+        "id": id, "symbol": symbol, "side": side, "qty": b.qty,
+        "price": price, "total": b.qty * price, "ts": now_ms(), "orders": orders,
+    })))
 }
 
 /// Cash, open positions with live P&L, total equity, and recent activity.
@@ -789,10 +768,7 @@ pub async fn trade_portfolio(
     let mut equity = cash;
     let mut enriched = Vec::with_capacity(positions.len());
     for p in positions {
-        let price = crate::history::fetch_quote(&state.http, &p.symbol, &p.group)
-            .await
-            .ok()
-            .and_then(|q| q["price"].as_f64());
+        let price = crate::orders::price_of(&state, &p.symbol, &p.group).await.ok();
         let (market_value, pnl, pnl_pct) = match price {
             Some(px) => {
                 let mv = p.qty * px;
