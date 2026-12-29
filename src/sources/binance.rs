@@ -1,13 +1,42 @@
 use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio::net::TcpStream;
+use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 
 use crate::config::Config;
 use crate::hub::Hub;
 use crate::model::{now_ms, Envelope};
+
+/// Binance's address for market data only: the same streams, and open on
+/// networks that block the main one.
+const OPEN_BASE: &str = "wss://data-stream.binance.vision";
+/// A blocked address often never answers, and the system gives up on it only
+/// after two minutes.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The first of `bases` that answers.
+async fn connect(
+    bases: &[&str],
+    streams: &str,
+    patience: Duration,
+) -> anyhow::Result<WebSocketStream<MaybeTlsStream<TcpStream>>> {
+    let mut wrong = Vec::new();
+    for base in bases {
+        let url = format!("{base}/stream?streams={streams}");
+        match tokio::time::timeout(patience, connect_async(&url)).await {
+            Ok(Ok((ws, _))) => {
+                tracing::info!(base, "binance connected");
+                return Ok(ws);
+            }
+            Ok(Err(e)) => wrong.push(format!("{base}: {e}")),
+            Err(_) => wrong.push(format!("{base}: no answer in {} s", patience.as_secs())),
+        }
+    }
+    anyhow::bail!("binance connect: {}", wrong.join("; "))
+}
 
 /// MARKET_SOURCE / binance — combined miniTicker stream, true real-time.
 pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
@@ -17,9 +46,12 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
         .map(|s| format!("{s}@miniTicker"))
         .collect::<Vec<_>>()
         .join("/");
-    let url = format!("{}/stream?streams={streams}", cfg.binance_ws_base);
+    let mut bases = vec![cfg.binance_ws_base.as_str()];
+    if !bases.contains(&OPEN_BASE) {
+        bases.push(OPEN_BASE);
+    }
 
-    let (ws, _) = connect_async(&url).await.context("binance connect")?;
+    let ws = connect(&bases, &streams, PATIENCE).await?;
     let (mut write, mut read) = ws.split();
 
     while let Some(msg) = read.next().await {
@@ -63,4 +95,37 @@ pub async fn run(cfg: Arc<Config>, hub: Arc<Hub>) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    async fn listen() -> (TcpListener, String) {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("ws://{}", l.local_addr().unwrap());
+        (l, base)
+    }
+
+    #[tokio::test]
+    async fn goes_on_to_the_next_address_when_one_is_blocked() {
+        let (silent, never_answers) = listen().await;
+        let (closed, refuses) = listen().await;
+        drop(closed);
+        let (open, answers) = listen().await;
+        tokio::spawn(async move {
+            let (tcp, _) = open.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(Message::text("hello")).await.unwrap();
+        });
+
+        let patience = Duration::from_millis(300);
+        let mut ws = connect(&[&never_answers, &refuses, &answers], "btcusdt@miniTicker", patience).await.unwrap();
+        assert_eq!(ws.next().await.unwrap().unwrap(), Message::text("hello"));
+
+        let e = connect(&[&never_answers, &refuses], "x", patience).await.unwrap_err().to_string();
+        assert!(e.contains(&never_answers) && e.contains(&refuses), "{e}");
+        drop(silent);
+    }
 }

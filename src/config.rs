@@ -47,7 +47,7 @@ pub struct Config {
     // MARKET_SOURCE
     pub crypto_symbols: Vec<String>,
     /// Binance market-data WebSocket base URL. Defaults to the global endpoint;
-    /// override with `wss://data-stream.binance.vision` where Binance is blocked.
+    /// where that is blocked, `wss://data-stream.binance.vision` is used instead.
     pub binance_ws_base: String,
     // NEWS_SOURCE
     pub news_feeds: Vec<String>,

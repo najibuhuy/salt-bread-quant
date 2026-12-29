@@ -104,8 +104,9 @@ Each adapter is an independent tokio task supervised in `src/sources/mod.rs`
 ### 3.1 Crypto — `MARKET_SOURCE` · `src/sources/binance.rs`
 - **Provider:** Binance combined stream, `wss://{BINANCE_WS_URL}/stream?streams=<sym>@miniTicker`
   - Default `BINANCE_WS_URL=wss://stream.binance.com:9443`.
-  - **On networks that block Binance** (e.g. many Indonesian ISPs), set
-    `wss://data-stream.binance.vision` — same public market-data stream, reachable.
+  - **On networks that block Binance** (e.g. many Indonesian ISPs) it falls back to
+    `wss://data-stream.binance.vision` after 10 s — same public market-data stream,
+    reachable. Setting that address skips the wait.
 - **Auth:** none. **Mechanism:** true WebSocket stream, ~real-time (ms).
 - **Symbols:** `CRYPTO_SYMBOLS` (default `btcusdt,ethusdt,solusdt`).
 - **Publishes:** `kind:"ticker"`, `data:{ price, open, high, low, volume, change_pct }`.
