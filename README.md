@@ -51,8 +51,12 @@ docker compose up --build
 | `/api/workspace/{kind}/{id}` | Layouts, drawings, watchlists…: JSON documents (Postgres, else a file) |
 | `/api/alerts` · `GET /api/alerts/log` | Price, indicator and drawn-line alerts, checked by the server and pushed on `/ws` |
 | `/api/trade/orders` | Limit and stop orders with take-profit/stop-loss for the paper account (requires `DATABASE_URL`) |
+| `GET /api/quant/catalogue` · `POST /api/quant/{area}/{name}` | Quant Lab: backtests, portfolio, pricing, statistics and valuation |
 
-The last seven are specified in [docs/market-api.md](./docs/market-api.md).
+The rows from `/api/market` to `/api/trade/orders` are specified in
+[docs/market-api.md](./docs/market-api.md), and Quant Lab in
+[docs/quant-lab.md](./docs/quant-lab.md). The screener's columns are explained in
+[docs/screener-indicators.md](./docs/screener-indicators.md).
 There is no login and CORS is open: run it on a network you trust.
 
 Every WS message is a normalized envelope:
@@ -98,6 +102,10 @@ TEST_DATABASE_URL=postgres://… cargo test    # empties the tables of that data
 
 The chart workspace follows [OpenBar](https://github.com/margbug01/OpenBar) (MIT), and
 its liquidation code order-flow-screener (Apache-2.0): see [`licenses/`](./licenses).
+
+Quant Lab takes its list of features from
+[FinceptTerminal](https://github.com/Fincept-Corporation/FinceptTerminal) (AGPL-3.0),
+and none of its code: see [docs/quant-lab.md](./docs/quant-lab.md#finceptterminal).
 
 ## Kubernetes
 

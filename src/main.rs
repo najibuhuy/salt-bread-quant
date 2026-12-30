@@ -8,6 +8,7 @@ mod indicators;
 mod market;
 mod model;
 mod orders;
+mod quant;
 mod screener;
 mod sources;
 mod workspace;
@@ -100,6 +101,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(alerts::router())
         .merge(workspace::router())
         .merge(orders::router())
+        .merge(quant::routes::router())
         // M1: permissive CORS for local dev; locked down in the hardening milestone.
         .layer(CorsLayer::permissive())
         .with_state(state);

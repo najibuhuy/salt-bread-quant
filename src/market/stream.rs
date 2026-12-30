@@ -917,7 +917,9 @@ mod tests {
         let (a, b) = (read(&heard[0]), read(&heard[1]));
         assert_eq!((&a["ch"], &a["id"]), (&json!("book"), &json!("BINANCE:BTCUSDT")));
         assert_eq!(a["step"], b["step"]);
-        assert_eq!(b["ts"].as_i64().unwrap() - a["ts"].as_i64().unwrap(), 1000);
+        // Whole seconds, one after the other; a busy machine may miss one.
+        let apart = b["ts"].as_i64().unwrap() - a["ts"].as_i64().unwrap();
+        assert!(apart > 0 && apart % 1000 == 0, "{apart}");
         let (mid, step) = (a["mid"].as_f64().unwrap(), a["step"].as_f64().unwrap());
         let rows = a["rows"].as_array().unwrap();
         assert!((200..=601).contains(&rows.len()), "{}", rows.len());

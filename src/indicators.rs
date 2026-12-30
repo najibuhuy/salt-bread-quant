@@ -10,7 +10,7 @@ pub fn closes(bars: &[Bar]) -> Vec<f64> {
 
 /// Smooths with weight `alpha` on the newest, seeded with the mean of the
 /// first `n` numbers there are.
-fn smooth(x: &[f64], n: usize, alpha: f64) -> Vec<f64> {
+pub fn smooth(x: &[f64], n: usize, alpha: f64) -> Vec<f64> {
     let mut out = vec![f64::NAN; x.len()];
     let first = x.iter().position(|v| !v.is_nan()).unwrap_or(x.len());
     let seed = first + n - 1;
